@@ -1,0 +1,65 @@
+{
+  "name": "Redfish metrics (5 min)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "minutes", "minutesInterval": 5 }] }
+      },
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "command": "cd /opt/dco && python3 -m dco redfish"
+      },
+      "name": "Run collector",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [220, 0],
+      "continueOnFail": true,
+      "notes": "Exit 0 = ok, 1 = partial, 2 = failed. continueOnFail lets Summarize see the exit code instead of n8n swallowing it."
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = $input.first().json;\nconst lines = String(out.stdout || '').trim().split('\\n').filter(Boolean);\nlet s = {};\ntry { s = JSON.parse(lines[lines.length - 1] || '{}'); } catch (e) { s = { status: 'parse_failed' }; }\nconst code = out.exitCode ?? (out.error ? 2 : 0);\n// A skipped run (lock held) is 'no data', not 'no failures'.\nconst skipped = s.status === 'skipped';\nconst ok = !skipped && code === 0 && s.status === 'ok';\nreturn [{ json: { ...s, exit_code: code, skipped, all_ok: ok, needs_alert: !ok && !skipped } }];"
+      },
+      "name": "Summarize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [{ "value1": "={{ $json.needs_alert }}", "value2": true }]
+        }
+      },
+      "name": "Needs alert?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ALERT_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: `Redfish collector ${$json.status}: ${$json.devices_failed}/${$json.devices_total} failed`, failed: $json.failed_devices }) }}"
+      },
+      "name": "Notify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, -80]
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": { "main": [[{ "node": "Run collector", "type": "main", "index": 0 }]] },
+    "Run collector": { "main": [[{ "node": "Summarize", "type": "main", "index": 0 }]] },
+    "Summarize": { "main": [[{ "node": "Needs alert?", "type": "main", "index": 0 }]] },
+    "Needs alert?": { "main": [[{ "node": "Notify", "type": "main", "index": 0 }], []] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

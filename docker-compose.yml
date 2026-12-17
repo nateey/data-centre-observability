@@ -1,0 +1,42 @@
+services:
+  n8n:
+    build:
+      context: .
+      args:
+        N8N_VERSION: ${N8N_VERSION:-1.94.1}
+    container_name: n8n
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      GENERIC_TIMEZONE: UTC
+      DCO_INVENTORY: /opt/dco/inventory/inventory.yaml
+      DCO_LOCK_DIR: /home/node/.n8n/dco-locks
+    ports:
+      - "127.0.0.1:5678:5678"      # put a reverse proxy with TLS in front
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./inventory:/opt/dco/inventory:ro
+    mem_limit: 2g
+    cpus: "2.0"
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  prometheus-agent:
+    image: prom/prometheus:v3.4.1
+    container_name: prometheus_agent
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --agent
+      - --storage.agent.path=/prometheus
+    volumes:
+      - ./prometheus/agent.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/secrets:/etc/prometheus/secrets:ro
+      - prom_wal:/prometheus
+    mem_limit: 512m
+    cpus: "0.5"
+
+volumes:
+  n8n_data:
+  prom_wal:

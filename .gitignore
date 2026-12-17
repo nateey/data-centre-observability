@@ -1,0 +1,9 @@
+.env
+inventory/inventory.yaml
+prometheus/secrets/
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.lock
+.pytest_cache/

@@ -1,0 +1,40 @@
+# Prometheus in AGENT mode: scrape exporters, remote_write to the data lake.
+# Useful when targets cannot reach the data lake directly but this host
+# can reach both sides. The agent keeps a small WAL and no local TSDB.
+
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  # OS metrics from node_exporter on every server.
+  - job_name: node
+    scrape_interval: 1m
+    static_configs:
+      - targets: ['300.0.0.11:9100', '300.0.0.12:9100', '300.0.0.21:9100']
+        labels: {role: compute}
+    metric_relabel_configs:
+      # Keep-list: ship what dashboards use, drop the long tail.
+      - source_labels: [__name__]
+        regex: 'node_(cpu_seconds_total|load1|load5|memory_(MemTotal|MemAvailable)_bytes|filesystem_(size|avail)_bytes|network_(receive|transmit)_bytes_total|disk_(read|written)_bytes_total|pressure_cpu_waiting_seconds_total|boot_time_seconds)'
+        action: keep
+      - source_labels: [__name__, mode]
+        regex: 'node_cpu_seconds_total;(user|system|softirq|irq|nice|steal|guest.*)'
+        action: drop        # keep idle + iowait only; utilisation = 1 - idle
+
+  # GPU metrics from NVIDIA DCGM exporter.
+  - job_name: dcgm
+    static_configs:
+      - targets: ['300.0.0.31:9400']
+        labels: {role: gpu}
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'DCGM_FI_DEV_(GPU_UTIL|MEM_COPY_UTIL|GPU_TEMP|MEMORY_TEMP|POWER_USAGE|FB_USED|FB_FREE|XID_ERRORS|SM_CLOCK)'
+        action: keep
+      - regex: 'Hostname|UUID|pci_bus_id'
+        action: labeldrop   # identity comes from instance + gpu labels
+
+remote_write:
+  - url: https://openobserve.example.com/api/default/prometheus/api/v1/write
+    basic_auth:
+      username: collector@example.com
+      password_file: /etc/prometheus/secrets/remote_write_password   # never inline

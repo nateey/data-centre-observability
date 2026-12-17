@@ -1,0 +1,49 @@
+# Example inventory. All addresses are deliberately invalid (first octet 300) so they can never route anywhere.
+# Credentials are referenced by environment-variable NAME - never inline.
+# Copy to inventory.yaml (gitignored) and edit.
+
+bmc:
+  - {name: compute01, address: 300.0.0.11, vendor: supermicro, role: compute,
+     username_env: BMC_USER, password_env: BMC_PASSWORD}
+  - {name: compute02, address: 300.0.0.12, vendor: quanta, role: compute,
+     username_env: BMC_USER, password_env: BMC_PASSWORD}
+  - {name: storage01, address: 300.0.0.21, vendor: gigabyte, role: storage,
+     username_env: BMC_USER, password_env: BMC_PASSWORD}
+  - {name: gpu01, address: 300.0.0.31, vendor: supermicro, role: gpu,
+     username_env: BMC_USER, password_env: BMC_PASSWORD}
+  - {name: enclosure01, address: 300.0.0.41, vendor: chassis, role: enclosure,
+     username_env: CHASSIS_USER, password_env: CHASSIS_PASSWORD}
+
+network:
+  - {name: leaf01, address: 300.0.1.1, vendor: sonic, role: leaf,
+     username_env: SNMP_USER, auth_pass_env: SNMP_AUTH_PASS, priv_pass_env: SNMP_PRIV_PASS,
+     auth_proto: SHA-256, priv_proto: AES}
+  - {name: fw01, address: 300.0.1.10, vendor: fortinet, role: firewall,
+     username_env: SNMP_USER, auth_pass_env: SNMP_AUTH_PASS, priv_pass_env: SNMP_PRIV_PASS,
+     auth_proto: SHA-256, priv_proto: AES-256}
+
+exporter:
+  - name: node-compute01
+    address: http://300.0.0.11:9100/metrics
+    role: os
+    vendor: node_exporter
+    required_metric: node_cpu_seconds_total
+    sample_metrics: [node_load1, node_memory_MemAvailable_bytes]
+  - name: dcgm-gpu01
+    address: http://300.0.0.31:9400/metrics
+    role: gpu
+    vendor: dcgm
+    required_metric: DCGM_FI_DEV_GPU_UTIL
+    sample_metrics: [DCGM_FI_DEV_GPU_UTIL, DCGM_FI_DEV_GPU_TEMP, DCGM_FI_DEV_FB_USED]
+  - name: ceph-mgr
+    address: http://300.0.0.21:9283/metrics
+    role: storage
+    vendor: ceph
+    endpoints:                       # tried in order - follows MGR failover
+      - http://300.0.0.21:9283/metrics
+      - http://300.0.0.22:9283/metrics
+    required_metric: ceph_health_status
+
+http:
+  - {name: public-api, address: "https://api.example.com/health", role: service,
+     expect_status: 200, timeout_s: 10}
